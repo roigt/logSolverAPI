@@ -1,3 +1,4 @@
 cmd/.env
 .env
 data/
+.idea/vcs.xml
