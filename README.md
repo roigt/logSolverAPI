@@ -319,9 +319,107 @@ docker compose down -v
 
 | Methode | Route | Auth | Description |
 | --- | --- | --- | --- |
+| `GET` | `/health` | Non | Verifie que l'API, SQLite et Redis repondent |
+| `GET` | `/metrics` | Non | Retourne les statistiques HTTP en memoire |
+| `GET` | `/swagger` | Non | Affiche l'interface Swagger UI |
+| `GET` | `/swagger/doc.json` | Non | Expose le document OpenAPI JSON |
 | `POST` | `/register` | Non | Cree un utilisateur |
 | `POST` | `/login` | Non | Retourne un JWT |
 | `POST` | `/analyze` | Oui | Analyse une ligne de log |
+
+### Endpoints systeme
+
+Les endpoints suivants servent au monitoring, a la supervision et a la documentation de l'API :
+
+- `/health` pour verifier que l'application et ses dependances critiques sont disponibles ;
+- `/metrics` pour consulter les statistiques HTTP en memoire ;
+- `/swagger` pour afficher l'interface de documentation interactive ;
+- `/swagger/doc.json` pour recuperer la specification OpenAPI brute.
+
+### `GET /health`
+
+Endpoint public de sante applicative.
+
+Il verifie :
+
+- l'accessibilite de SQLite ;
+- l'accessibilite de Redis.
+
+Reponse de succes :
+
+```json
+{
+  "status": "ok",
+  "time": "2026-03-27T13:00:00Z",
+  "checks": {
+    "database": "up",
+    "redis": "up"
+  }
+}
+```
+
+Si une dependance critique ne repond pas, l'endpoint retourne `503 Service Unavailable` avec un statut `degraded`.
+
+Exemple :
+
+```bash
+curl http://localhost:8002/health
+```
+
+### `GET /metrics`
+
+Endpoint public de statistiques HTTP en memoire.
+
+Exemple de reponse :
+
+```json
+{
+  "started_at": "2026-03-27T13:00:00Z",
+  "uptime_seconds": 42,
+  "total_requests": 12,
+  "last_request_at": "2026-03-27T13:00:42Z",
+  "goroutines": 10,
+  "requests_by_route": {
+    "GET /health": 2,
+    "POST /login": 3
+  },
+  "requests_by_status": {
+    "200": 10,
+    "401": 2
+  }
+}
+```
+
+Exemple :
+
+```bash
+curl http://localhost:8002/metrics
+```
+
+### `GET /swagger`
+
+Endpoint public de documentation interactive.
+
+Il expose une interface Swagger UI qui permet :
+
+- de consulter la documentation des routes ;
+- de tester les endpoints directement depuis le navigateur.
+
+L'interface charge son document OpenAPI depuis :
+
+```text
+/swagger/doc.json
+```
+
+Exemples :
+
+```bash
+curl http://localhost:8002/swagger
+```
+
+```bash
+curl http://localhost:8002/swagger/doc.json
+```
 
 ### `POST /register`
 

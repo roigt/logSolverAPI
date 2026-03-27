@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"LogSolver/internal/monitoring"
 	"LogSolver/internal/models"
 	"LogSolver/internal/repository"
 
@@ -21,6 +22,114 @@ import (
 type integrationApp struct {
 	router *gin.Engine
 	redis  *redis.Client
+}
+
+func TestAPIHealthReturnsDependencyStatus(t *testing.T) {
+	app := newIntegrationApp(t)
+
+	resp := performRequest(t, app.router, http.MethodGet, "/health", nil, nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.Code, http.StatusOK)
+	}
+
+	var body struct {
+		Status string            `json:"status"`
+		Checks map[string]string `json:"checks"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+
+	if body.Status != "ok" {
+		t.Fatalf("status body = %q, want %q", body.Status, "ok")
+	}
+	if body.Checks["database"] != "up" {
+		t.Fatalf("database check = %q, want %q", body.Checks["database"], "up")
+	}
+	if body.Checks["redis"] != "up" {
+		t.Fatalf("redis check = %q, want %q", body.Checks["redis"], "up")
+	}
+}
+
+func TestAPIMetricsExposeRecordedRequests(t *testing.T) {
+	app := newIntegrationApp(t)
+
+	healthResp := performRequest(t, app.router, http.MethodGet, "/health", nil, nil)
+	if healthResp.Code != http.StatusOK {
+		t.Fatalf("health status = %d, want %d", healthResp.Code, http.StatusOK)
+	}
+
+	resp := performRequest(t, app.router, http.MethodGet, "/metrics", nil, nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.Code, http.StatusOK)
+	}
+
+	var body struct {
+		TotalRequests    uint64            `json:"total_requests"`
+		RequestsByRoute  map[string]uint64 `json:"requests_by_route"`
+		RequestsByStatus map[string]uint64 `json:"requests_by_status"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+
+	if body.TotalRequests == 0 {
+		t.Fatal("total_requests = 0, want at least one recorded request")
+	}
+	if body.RequestsByRoute["GET /health"] == 0 {
+		t.Fatalf("requests_by_route[GET /health] = %d, want > 0", body.RequestsByRoute["GET /health"])
+	}
+	if body.RequestsByStatus["200"] == 0 {
+		t.Fatalf("requests_by_status[200] = %d, want > 0", body.RequestsByStatus["200"])
+	}
+}
+
+func TestAPISwaggerReturnsHTML(t *testing.T) {
+	app := newIntegrationApp(t)
+
+	resp := performRequest(t, app.router, http.MethodGet, "/swagger", nil, nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.Code, http.StatusOK)
+	}
+
+	contentType := resp.Header().Get("Content-Type")
+	if !strings.Contains(contentType, "text/html") {
+		t.Fatalf("content-type = %q, want text/html", contentType)
+	}
+
+	body := resp.Body.String()
+	if !strings.Contains(body, "SwaggerUIBundle") {
+		t.Fatalf("body = %q, want swagger ui html content", body)
+	}
+}
+
+func TestAPISwaggerDocReturnsOpenAPIDocument(t *testing.T) {
+	app := newIntegrationApp(t)
+
+	resp := performRequest(t, app.router, http.MethodGet, "/swagger/doc.json", nil, nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.Code, http.StatusOK)
+	}
+
+	var body map[string]any
+	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+
+	if body["openapi"] != "3.0.3" {
+		t.Fatalf("openapi = %v, want %q", body["openapi"], "3.0.3")
+	}
+
+	paths, ok := body["paths"].(map[string]any)
+	if !ok {
+		t.Fatalf("paths type = %T, want map[string]any", body["paths"])
+	}
+	if _, exists := paths["/analyze"]; !exists {
+		t.Fatal("paths missing /analyze")
+	}
+	if _, exists := paths["/health"]; !exists {
+		t.Fatal("paths missing /health")
+	}
 }
 
 func TestAPIRegisterLoginAndAnalyzeCachedLog(t *testing.T) {
@@ -367,6 +476,7 @@ func newIntegrationApp(t *testing.T) *integrationApp {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	t.Setenv("JWT_APP_KEY", "integration-secret")
+	monitoring.Reset()
 
 	redisServer := miniredis.RunT(t)
 	redisClient := redis.NewClient(&redis.Options{

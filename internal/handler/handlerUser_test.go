@@ -25,6 +25,10 @@ func (s *stubStore) Close() error {
 	return nil
 }
 
+func (s *stubStore) Health() error {
+	return nil
+}
+
 func (s *stubStore) GetUsers() ([]*models.UserResp, error) {
 	return nil, nil
 }

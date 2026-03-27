@@ -15,6 +15,7 @@ import (
 type Store interface {
 	Open() error  //Ouvrir la connexion
 	Close() error //Fermer la connexion
+	Health() error
 
 	GetUsers() ([]*models.UserResp, error)
 	CreateUser(u *models.UserDB) error
@@ -70,6 +71,13 @@ func (store *DbStore) Close() error {
 	}
 	log.Println("Closed DB")
 	return store.db.Close()
+}
+
+func (store *DbStore) Health() error {
+	if store.db == nil {
+		return errors.New("database not initialized")
+	}
+	return store.db.Ping()
 }
 
 func (store *DbStore) GetUsers() ([]*models.UserResp, error) {
