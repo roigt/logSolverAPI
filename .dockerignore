@@ -1,0 +1,9 @@
+.git
+.gitignore
+.idea
+cmd/.env
+.env
+cmd/app.log
+cmd/logServer.db
+identifier.sqlite
+data

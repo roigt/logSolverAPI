@@ -1,0 +1,38 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      APP_PORT: ${APP_PORT:-8002}
+      SQLITE_DSN: ${SQLITE_DSN:-/app/data/logServer.db}
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_DB: ${REDIS_DB:-0}
+      REDIS_PROTOCOL: ${REDIS_PROTOCOL:-2}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      JWT_APP_KEY: ${JWT_APP_KEY:-change-me-in-production}
+    ports:
+      - "${APP_PORT:-8002}:${APP_PORT:-8002}"
+    volumes:
+      - logsolver-data:/app/data
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - redis-data:/data
+
+volumes:
+  logsolver-data:
+  redis-data:

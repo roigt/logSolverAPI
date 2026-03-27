@@ -13,6 +13,7 @@ Le coeur du projet aujourd'hui est une API REST securisee par JWT. Le depot cont
 - [Prerequis](#prerequis)
 - [Configuration](#configuration)
 - [Installation et lancement](#installation-et-lancement)
+- [Deploiement Docker](#deploiement-docker)
 - [API HTTP](#api-http)
 - [Logique d'analyse](#logique-danalyse)
 - [Persistance et cache](#persistance-et-cache)
@@ -45,6 +46,7 @@ L'analyse suit une logique simple :
 - Detection des doublons avec cache Redis.
 - Cache des solutions pendant 5 minutes.
 - Rate limiting sur les routes publiques et protegees.
+- Execution via Docker Compose avec Redis integre.
 - Tests unitaires et tests d'integration HTTP.
 - Base SQLite creee automatiquement au demarrage si absente.
 
@@ -136,6 +138,7 @@ Points importants :
 - `REDIS_ADDR`, `REDIS_PASSWORD`, `REDIS_DB` et `REDIS_PROTOCOL` pilotent la connexion Redis.
 - Le fichier `.env` est charge depuis le repertoire de travail courant.
 - Le depot contient un `cmd/.env`, donc la facon la plus simple de lancer le projet est de se placer dans `cmd/` puis de faire `go run .`.
+- Un fichier [`.env.example`](./.env.example) est fourni pour le deploiement Docker Compose.
 
 Si vous lancez le serveur depuis la racine avec `go run ./cmd`, le `.env` devra etre present a la racine du projet.
 
@@ -200,6 +203,115 @@ Artefacts generes au runtime :
 - le fichier SQLite configure, `logServer.db` par defaut dans le repertoire courant ;
 - des cles Redis de cache et de rate limiting ;
 - un nettoyage du cache Redis au demarrage.
+
+## Deploiement Docker
+
+Le depot contient maintenant :
+
+- un [`Dockerfile`](./Dockerfile) multi-stage pour builder et lancer l'API ;
+- un [`docker-compose.yml`](./docker-compose.yml) avec l'application et Redis ;
+- un [`.dockerignore`](./.dockerignore) pour eviter d'embarquer les fichiers locaux inutiles ;
+- un [`.env.example`](./.env.example) pour les variables de deploiement.
+
+### Lancement rapide
+
+1. copier `.env.example` vers `.env` ;
+2. renseigner au minimum `JWT_APP_KEY` et `GEMINI_API_KEY` ;
+3. lancer la stack.
+
+Commande :
+
+```bash
+docker compose up --build -d
+```
+
+L'API sera exposee par defaut sur :
+
+```text
+http://localhost:8002
+```
+
+### Commandes Docker utiles
+
+Valider la configuration Compose :
+
+```bash
+docker compose config
+```
+
+Builder uniquement l'image applicative :
+
+```bash
+docker compose build app
+```
+
+Demarrer la stack en arriere-plan :
+
+```bash
+docker compose up --build -d
+```
+
+Voir l'etat des conteneurs :
+
+```bash
+docker compose ps
+```
+
+Suivre les logs de l'application :
+
+```bash
+docker compose logs -f app
+```
+
+Arreter la stack :
+
+```bash
+docker compose down
+```
+
+### Variables utilisees par Docker Compose
+
+```env
+GEMINI_API_KEY=yourGeminiKey
+JWT_APP_KEY=change-me-in-production
+APP_PORT=8002
+SQLITE_DSN=/app/data/logServer.db
+REDIS_ADDR=redis:6379
+REDIS_PASSWORD=
+REDIS_DB=0
+REDIS_PROTOCOL=2
+```
+
+### Persistance
+
+Docker Compose cree deux volumes nommes :
+
+- `logsolver-data` pour la base SQLite ;
+- `redis-data` pour Redis.
+
+### Sequence de verification Docker
+
+La sequence suivante permet de verifier rapidement que le deploiement est operationnel :
+
+1. valider la configuration avec `docker compose config` ;
+2. builder l'image avec `docker compose build app` ;
+3. lancer la stack avec `docker compose up -d` ;
+4. verifier les conteneurs avec `docker compose ps` ;
+5. tester l'API sur `http://localhost:8002/register` ;
+6. consulter les logs avec `docker compose logs -f app` ;
+7. arreter avec `docker compose down`.
+
+### Arret et suppression
+
+```bash
+docker compose down
+```
+
+Pour supprimer aussi les volumes persistants :
+
+```bash
+docker compose down -v
+```
 
 ## API HTTP
 
