@@ -1,0 +1,87 @@
+package internal
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+type Analysis struct {
+	Message string
+	Cause   string
+	Fix     string
+}
+
+func Process(logs <-chan string, results chan<- Analysis, CacheTable *[]*Cache, rdb *redis.Client) {
+
+	for log := range logs {
+
+		if !isError(log) {
+			continue
+		}
+
+		// règle simple offline
+		if strings.Contains(log, "connection refused") {
+			results <- Analysis{
+				Message: log,
+				Cause:   "Service inaccessible",
+				Fix:     "Vérifier que le service est démarré et le port correct",
+			}
+			continue
+		}
+
+		//caching redis
+		isDuplicate(rdb, log)
+
+		fix, found := getCachedSolution(rdb, log)
+
+		if found == true {
+			results <- Analysis{
+				Message: log,
+				Cause:   fix.Cause,
+				Fix:     fix.Solution,
+			}
+			continue
+		}
+
+		//fin caching redis
+
+		//reset cache chaque 5s de données en cache
+		if len(*CacheTable) > 0 {
+			first := (*CacheTable)[0]
+			fmt.Println("Temps de caching:", time.Since(first.timeStart))
+
+			if time.Since(first.timeStart) >= 5*time.Minute { //5minutes de caching
+				*CacheTable = (*CacheTable)[:0]
+			}
+		}
+
+		//verifier si le bug existe dans le cache
+		bugExist := getFixBugInCache(log, *CacheTable)
+		if bugExist != nil {
+			results <- Analysis{
+				Message: log,
+				Cause:   bugExist.cause,
+				Fix:     bugExist.fix,
+			}
+			continue
+		}
+
+		// fallback IA
+		resp := Analyze(log)
+		results <- Build(log, resp)
+		addBugInCache(&Cache{bug: log, fix: resp.Fix, cause: resp.Cause, timeStart: time.Now()}, CacheTable)
+	}
+}
+
+func isError(log string) bool {
+	log = strings.ToLower(log)
+
+	return strings.Contains(log, "error") ||
+		strings.Contains(log, "panic") ||
+		strings.Contains(log, "fatal") ||
+		strings.Contains(log, "refused") ||
+		strings.Contains(log, "timeout")
+}
